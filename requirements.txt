@@ -1,3 +1,1 @@
-# Alpha PiPiXia-3.0
 # No external dependencies - uses Python stdlib only
-# This file is required by Render.com for Python detection

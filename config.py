@@ -7,12 +7,22 @@ import os
 # ─── API Keys ────────────────────────────────────────────────────────────────
 # Set via environment variables for production, fallback to defaults for dev
 
-CMC_API_KEY = os.environ.get("CMC_API_KEY", "8ecbb6b9a0e147f5b69ba540cdce9400")
-ROOTDATA_API_KEY = os.environ.get("ROOTDATA_API_KEY", "rCFJxv75k7yJns1548bvGPxtGchiptoP")
+# Load .env file for local development (if exists)
+_env_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env')
+if os.path.exists(_env_file):
+    with open(_env_file) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith('#') and '=' in line:
+                k, v = line.split('=', 1)
+                os.environ.setdefault(k.strip(), v.strip())
+
+CMC_API_KEY = os.environ.get("CMC_API_KEY", "")
+ROOTDATA_API_KEY = os.environ.get("ROOTDATA_API_KEY", "")
 
 # LLM API Configuration
 # Supports Anthropic-compatible APIs (Claude, DashScope/kimi, etc.)
-CLAUDE_API_KEY = os.environ.get("CLAUDE_API_KEY", "sk-sp-37df22de19b1405c86df6cb114302a44")
+CLAUDE_API_KEY = os.environ.get("CLAUDE_API_KEY", "")
 CLAUDE_API_BASE = os.environ.get("CLAUDE_API_BASE", "https://coding.dashscope.aliyuncs.com/apps/anthropic")
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "kimi-k2.5")
 
