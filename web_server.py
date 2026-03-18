@@ -1003,18 +1003,12 @@ async function connectWallet() {
   }
 }
 
-function disconnectWallet() {
-  walletState = { connected: false, address: '', provider: null, chainId: null, bnbBalance: 0, bnbPrice: 0 };
-  document.getElementById('walletConnectBtn').textContent = t('wallet_connect');
-  document.getElementById('walletConnectBtn').classList.remove('connected');
-  document.getElementById('walletDisconnected').style.display = 'block';
-  document.getElementById('walletConnected').style.display = 'none';
-}
-
 function getChainName(chainId) {
   var map = { '0x38': 'BSC', '0x1': 'Ethereum', '0x2105': 'Base', '0x61': 'BSC Testnet' };
   return map[chainId] || ('Chain ' + chainId);
 }
+
+var _balanceTimer = null;
 
 function showWalletConnected() {
   var addr = walletState.address;
@@ -1024,11 +1018,24 @@ function showWalletConnected() {
   document.getElementById('walletConnected').style.display = 'block';
   document.getElementById('walletAddr').textContent = addr;
 
-  // Fetch BNB balance from wallet
+  // Fetch BNB balance immediately
   refreshBalance();
+
+  // Auto-refresh balance every 30s
+  if (_balanceTimer) clearInterval(_balanceTimer);
+  _balanceTimer = setInterval(refreshBalance, 30000);
 
   // If we already have analysis, sync it
   if (currentAnalysis) syncWalletToken(currentAnalysis);
+}
+
+function disconnectWallet() {
+  walletState = { connected:false, address:'', provider:null, chainId:null, bnbBalance:0, bnbPrice:0 };
+  if (_balanceTimer) { clearInterval(_balanceTimer); _balanceTimer = null; }
+  document.getElementById('walletConnectBtn').textContent = t('wallet_connect');
+  document.getElementById('walletConnectBtn').classList.remove('connected');
+  document.getElementById('walletDisconnected').style.display = 'block';
+  document.getElementById('walletConnected').style.display = 'none';
 }
 
 async function refreshBalance() {
@@ -1158,44 +1165,43 @@ function openTokenInW3W() {
 
 function executeTrade(mode) {
   if (!currentAnalysis) {
-    alert(LANG==='cn'?'Please analyze a token first':'Please analyze a token first');
+    alert(LANG==='cn'?'\\u8bf7\\u5148\\u641c\\u7d22\\u4e00\\u4e2a\\u4ee3\\u5e01':'Please analyze a token first');
     return;
   }
   var agg = currentAnalysis.aggregated || {};
   var token = agg.token || {};
   var r = currentAnalysis.result || {};
   var address = token.address || '';
-  var chainId = token.chain_id || '56';
-
-  if (!address) {
-    // No contract address - open Binance W3W homepage
-    window.open('https://web3.binance.com/' + (LANG==='cn'?'zh-CN':'en'), '_blank');
-    return;
-  }
+  var chainId = (token.chain_id || '56').toString();
 
   // Safety warning for D-rated tokens
   if (r.rating === 'D') {
-    if (!confirm('This token is rated D (high risk). Continue?')) return;
+    if (!confirm(LANG==='cn'?'\\u8be5\\u4ee3\\u5e01\\u8bc4\\u7ea7\\u4e3aD\\uff08\\u9ad8\\u98ce\\u9669\\uff09\\uff0c\\u786e\\u5b9a\\u7ee7\\u7eed\\uff1f':'This token is rated D (high risk). Continue?')) return;
   }
 
-  // Build Binance W3W swap URL and redirect
+  var langSeg = LANG==='cn' ? 'zh-CN' : 'en';
   var slugMap = { '56': 'bsc', '1': 'eth', '8453': 'base', 'CT_501': 'sol' };
   var slug = slugMap[chainId] || 'bsc';
-  var nativeMap = {
-    'bsc': '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c',
-    'eth': '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
-    'base': '0x4200000000000000000000000000000000000006'
-  };
-  var nativeAddr = nativeMap[slug] || '';
 
-  var swapUrl = 'https://web3.binance.com/' + (LANG==='cn'?'zh-CN':'en') + '/swap/' + slug;
-  if (mode === 'buy') {
-    swapUrl += '?fromToken=' + nativeAddr + '&toToken=' + address;
-  } else {
-    swapUrl += '?fromToken=' + address + '&toToken=' + nativeAddr;
+  if (!address) {
+    // No contract address — open W3W homepage
+    window.open('https://web3.binance.com/' + langSeg, '_blank');
+    return;
   }
 
-  window.open(swapUrl, '_blank');
+  // ── Redirect to Binance Web3 Wallet token detail page ──
+  // Format: https://web3.binance.com/{lang}/token/{chain}/{address}
+  // The token detail page has its own Buy/Swap buttons inside W3W
+  var tokenUrl = 'https://web3.binance.com/' + langSeg + '/token/' + slug + '/' + address;
+
+  // Append amount hint if user filled in the trade input
+  var amountInput = document.getElementById('tradeAmount');
+  var amount = amountInput ? parseFloat(amountInput.value) || 0 : 0;
+  if (amount > 0) {
+    tokenUrl += '?amount=' + amount;
+  }
+
+  window.open(tokenUrl, '_blank');
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

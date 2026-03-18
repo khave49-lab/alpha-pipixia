@@ -466,7 +466,15 @@ def binance_trending(chain_id="", size=100):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def binance_check_announcements(symbol):
-    """Check if a token appears in recent Binance announcements (listing = bullish signal)."""
+    """
+    Check if a token appears in recent Binance announcements.
+
+    Key distinction:
+    - For regular tokens (SHELL, TST etc): any title mention = listing/news signal
+    - For BNB/BTC/ETH: only count announcements that are DIRECTLY about the token
+      (burns, upgrades, staking) — NOT mentions inside "BNB Chain" or generic exchange news.
+    """
+    import re
     try:
         url = "https://www.binance.com/bapi/composite/v1/public/cms/article/list/query?type=1&pageNo=1&pageSize=50"
         resp = _get(url, timeout=8)
@@ -477,24 +485,66 @@ def binance_check_announcements(symbol):
         signals = []
         sym_upper = symbol.upper()
 
+        # Tokens that are tightly coupled to "Binance" branding — raw mentions are NOT catalysts
+        NATIVE_TOKENS = {"BNB", "BTC", "ETH", "USDT", "USDC"}
+
         for cat in catalogs:
             cat_name = cat.get("catalogName", "")
             for article in (cat.get("articles") or []):
-                title = (article.get("title") or "").upper()
-                if sym_upper in title:
-                    signal_type = "neutral"
-                    if "LIST" in cat_name.upper() or "NEW" in cat_name.upper() or "LISTING" in title:
-                        signal_type = "bullish"
-                    elif "DELIST" in cat_name.upper() or "DELIST" in title or "REMOV" in title:
-                        signal_type = "bearish"
-                    elif "AIRDROP" in title or "EARN" in title:
-                        signal_type = "bullish"
-                    signals.append({
-                        "title": article.get("title"),
-                        "type": signal_type,
-                        "date": article.get("releaseDate"),
-                        "category": cat_name,
-                    })
+                title_raw = article.get("title") or ""
+                title = title_raw.upper()
+
+                if sym_upper not in title:
+                    continue
+
+                # ── Special handling for native/infrastructure tokens ──
+                if sym_upper in NATIVE_TOKENS:
+                    # Only count if the announcement is DIRECTLY about this token
+                    # Skip if another token symbol appears in parentheses — that's the real subject
+                    # e.g. "Introducing NIGHT on HODLer! Earn with BNB" → about NIGHT, not BNB
+                    other_token_in_parens = re.search(r'\(([A-Z]{2,10})\)', title)
+                    if other_token_in_parens:
+                        parens_sym = other_token_in_parens.group(1)
+                        if parens_sym != sym_upper:
+                            continue  # announcement is about another token
+
+                    # Also skip common chain/payment noise patterns
+                    NOISE_PATTERNS = [
+                        sym_upper + r"\s+CHAIN",         # "BNB Chain"
+                        sym_upper + r"\s+SMART",         # "BNB Smart Chain"
+                        r"LOCKING\s+" + sym_upper,       # "Locking BNB"
+                        r"LOCK\s+" + sym_upper,
+                        r"HOLDING\s+" + sym_upper,       # "Holding BNB"
+                        r"USING\s+" + sym_upper,         # "Using BNB"
+                        r"WITH\s+" + sym_upper + r"\b",  # "with BNB"
+                        r"IN\s+" + sym_upper + r"\b",    # "in BNB"
+                        r"BY\s+" + sym_upper + r"\b",    # "by BNB"
+                        r"VIA\s+" + sym_upper + r"\b",
+                    ]
+                    # Keep if it's a direct BNB event
+                    DIRECT_KEYWORDS = ["BURN", "AUTO-BURN", "UPGRADE", "STAKING REWARD",
+                                       "HARD FORK", "HALVING", "BUYBACK", "BOOST",
+                                       sym_upper + " VAULT", sym_upper + " EARN"]
+                    is_noise = any(re.search(pat, title) for pat in NOISE_PATTERNS)
+                    is_direct = any(kw in title for kw in DIRECT_KEYWORDS)
+                    if is_noise and not is_direct:
+                        continue
+
+                signal_type = "neutral"
+                cat_name_upper = cat_name.upper()
+                if "LIST" in cat_name_upper or "NEW" in cat_name_upper or "LISTING" in title:
+                    signal_type = "bullish"
+                elif "DELIST" in cat_name_upper or "DELIST" in title or "REMOV" in title:
+                    signal_type = "bearish"
+                elif "AIRDROP" in title or "EARN" in title or "BURN" in title:
+                    signal_type = "bullish"
+
+                signals.append({
+                    "title": title_raw,
+                    "type": signal_type,
+                    "date": article.get("releaseDate"),
+                    "category": cat_name,
+                })
         return signals if signals else None
     except:
         return None
